@@ -1,0 +1,17 @@
+// Tipografías
+// ------------------------------------------
+// Cada clave genera la utilidad u-font-size--{name}
+$sscss-font-size: (
+  'small':  ($mobile: 12px, $tablet: 14px, $desktop: 15px),
+  'medium': ($mobile: 16px, $tablet: 18px, $desktop: 18px),
+  'large':  ($mobile: 24px, $tablet: 24px, $desktop: 24px),
+  'xlarge': ($mobile: 36px, $tablet: 44px, $desktop: 56px),
+);
+
+// Opciones globales
+// ------------------------------------------
+$sscss-font-interpolation: false;
+
+// true  -> genera clases globales (.u-font-size--medium)
+// false -> genera placeholders para usar con @extend (%u-font-size--medium)
+$sscss-font-as-class: true;

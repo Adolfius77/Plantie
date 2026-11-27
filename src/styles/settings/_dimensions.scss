@@ -1,0 +1,18 @@
+// Dimensiones (margin, padding, position)
+// ------------------------------------------
+// Cada clave genera utilidades con su nombre:
+//   u-margin--{name}, u-padding--{name}, u-position--{name}
+$sscss-dimension: (
+  'small':  ($mobile: 4px,  $tablet: 8px,  $desktop: 8px),
+  'medium': ($mobile: 8px,  $tablet: 16px, $desktop: 16px),
+  'large':  ($mobile: 16px, $tablet: 24px, $desktop: 32px),
+);
+
+// Opciones globales
+// ------------------------------------------
+// Interpolación lineal entre breakpoints (calc + vw)
+$sscss-dimension-interpolation: false;
+
+// true  -> genera clases globales (.u-padding--small)
+// false -> genera placeholders para usar con @extend (%u-padding--small)
+$sscss-dimension-as-class: true;

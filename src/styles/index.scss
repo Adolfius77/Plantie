@@ -1,0 +1,6 @@
+// Estilos globales del proyecto
+// ------------------------------------------
+// Se importa una sola vez desde src/main.tsx.
+// Con `$sscss-*-as-class: true` este archivo genera las clases utilitarias
+// (u-margin--*, u-padding--*, u-position--*, u-font-size--*).
+@import 'core';

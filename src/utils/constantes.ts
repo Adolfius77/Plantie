@@ -1,0 +1,3 @@
+export const INTERVALO_LECTURA = 2000
+export const MAX_PUNTOS_HISTORIAL = 60
+export const DURACION_MENSAJE_MS = 3500

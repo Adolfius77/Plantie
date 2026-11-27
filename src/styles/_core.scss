@@ -1,0 +1,9 @@
+// Core de SSCSS
+// ------------------------------------------
+// Importa tus settings antes que la librería: SSCSS lee las variables
+// ($sscss-dimension, $sscss-font-size, etc.) en el momento del @import.
+//
+// Se usa @import (no @use) a propósito: la librería está escrita para
+// variables globales, y @use las aislaría en un namespace.
+@import 'settings';
+@import 'sscss/sscss';

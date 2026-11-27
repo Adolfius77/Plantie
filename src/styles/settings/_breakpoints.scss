@@ -1,0 +1,14 @@
+// Breakpoints (siempre en px)
+// ------------------------------------------
+$mobile: 320px;
+$tablet: 768px;
+$desktop: 1024px;
+$wide: 1440px;
+
+// Mapa opcional para usar en media queries propias
+$breakpoints: (
+  'mobile': $mobile,
+  'tablet': $tablet,
+  'desktop': $desktop,
+  'wide': $wide,
+);
