@@ -1,0 +1,146 @@
+:root {
+  --c-agua: #2f9be0;
+  --c-calor: #ef7a4a;
+  --c-sol: #f2b632;
+  --c-aire: #36b39a;
+  --c-brote: #5cbf74;
+  --c-alerta: #e2524a;
+  --c-frio: #5bb4d8;
+  font-family: $fuente;
+  -webkit-font-smoothing: antialiased;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+
+html, body { margin: 0; background: #12282d; }
+
+.app {
+  position: relative;
+  min-height: 100vh;
+  color: var(--texto);
+  background: linear-gradient(180deg, var(--cielo-a) 0%, var(--cielo-b) 55%, var(--cielo-c) 100%);
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) max(5vw, 16px, env(safe-area-inset-right, 0px)) 40px max(5vw, 16px, env(safe-area-inset-left, 0px));
+  overflow-x: clip;
+  transition: color .8s $curva;
+}
+
+.cielo { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+.astro {
+  position: absolute;
+  top: 4px;
+  right: 30%;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--astro);
+  box-shadow: 0 0 0 14px var(--astro-halo), 0 0 60px 20px var(--astro-halo);
+  display: none;
+  transition: background .8s, box-shadow .8s;
+}
+
+.nube {
+  position: absolute;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--nube);
+  filter: blur(1px);
+  animation: flotar 38s linear infinite;
+}
+
+.nube::before, .nube::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.nube::before { width: 46%; height: 150%; left: 14%; bottom: 30%; }
+.nube::after { width: 34%; height: 120%; right: 16%; bottom: 35%; }
+.n1 { width: 150px; top: 18px; left: -160px; }
+.n2 { width: 110px; top: 60px; left: -160px; animation-duration: 54s; animation-delay: -20s; opacity: .7; }
+
+@keyframes flotar { to { transform: translateX(calc(100vw + 340px)); } }
+
+.encabezado, .rejilla, .pie { position: relative; max-width: 1180px; margin: 0 auto; }
+
+.encabezado {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+
+.marca-grupo { display: flex; align-items: center; gap: 12px; }
+.marca { width: 44px; height: 44px; flex: none; }
+
+h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
+h2 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -.01em; }
+
+.nota { margin: 4px 0 0; font-size: 13.5px; color: var(--texto-suave); line-height: 1.4; }
+.nota.alerta { color: var(--c-alerta); font-weight: 700; }
+
+.conexion {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  @include tarjeta;
+  font-variant-numeric: tabular-nums;
+}
+
+.luz-conexion { width: 9px; height: 9px; border-radius: 50%; background: #9aa; }
+.conexion.viva .luz-conexion { background: #3cc06a; box-shadow: 0 0 0 0 rgba(60, 192, 106, .6); animation: latido 2s infinite; }
+.conexion.caida .luz-conexion { background: var(--c-alerta); }
+
+@keyframes latido {
+  70% { box-shadow: 0 0 0 8px rgba(60, 192, 106, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(60, 192, 106, 0); }
+}
+
+.rejilla { display: grid; gap: 18px; }
+
+@include escritorio {
+  .rejilla { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start; gap: 22px; }
+}
+
+.columna { display: flex; flex-direction: column; gap: 18px; }
+
+.tarjeta { @include tarjeta; padding: 20px 22px; }
+
+.tarjeta-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.aviso {
+  padding: 14px 18px;
+  border-radius: 18px;
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.4;
+  border: 1px solid transparent;
+}
+
+.aviso.aviso { background: rgba(242, 182, 50, .18); border-color: rgba(242, 182, 50, .45); }
+.aviso.error { background: rgba(226, 82, 74, .14); border-color: rgba(226, 82, 74, .4); }
+
+.pie { margin-top: 28px; text-align: center; font-size: 12.5px; color: var(--texto-suave); }
+
+:focus-visible { outline: 3px solid var(--c-agua); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+@include escritorio { .astro { display: block; } }

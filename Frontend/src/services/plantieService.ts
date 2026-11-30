@@ -1,33 +1,47 @@
-import type { Config, Datos } from '../types/planta.ts';
-import { modoDemo, configDemo, datosDemo } from './demoService.ts';
+import type { AnimoMascota, Config, Datos, EstadoApi, EstadoSistemaNombre, ResultadoAccion } from '../types/planta.ts'
+import { configDemo, datosDemo, modoDemo } from './demoService.ts'
+import { enviarJson, pedirJson } from './api.ts'
 
-async function pedirJson<T>(ruta: string): Promise<T> {
-  const respuesta = await fetch(ruta)
-  if (!respuesta.ok) throw new Error(`Error ${respuesta.status}`)
-  return respuesta.json()
+const ANIMOS: AnimoMascota[] = ['feliz', 'sedienta', 'acalorada', 'sueno', 'ahogada', 'frio', 'refrescada', 'alerta']
+const ESTADOS: EstadoSistemaNombre[] = ['init', 'monitoreo', 'riego_auto', 'riego_manual', 'alerta']
+
+function normalizar(api: EstadoApi): Datos {
+  const animo = ANIMOS.includes(api.estadoMascota as AnimoMascota) ? (api.estadoMascota as AnimoMascota) : 'alerta'
+  const estado = ESTADOS.includes(api.estadoSistema as EstadoSistemaNombre)
+    ? (api.estadoSistema as EstadoSistemaNombre)
+    : null
+  return {
+    humedadSuelo: api.humedadSuelo,
+    temperatura: api.temperatura,
+    humedadAire: api.humedadAire,
+    luz: api.luz,
+    bombaActiva: api.bombaActiva,
+    animo,
+    estadoSistema: estado,
+  }
 }
 
-export const obtenerDatos = (): Promise<Datos> =>
-  modoDemo ? Promise.resolve(datosDemo()) : pedirJson<Datos>('/api/datos')
-
-export const obtenerConfig = (): Promise<Config> =>
-  modoDemo ? Promise.resolve(configDemo()) : pedirJson<Config>('/api/config')
-
-export async function guardarConfig(config: Config): Promise<boolean> {
-  if (modoDemo) return true
-  const cuerpo = new URLSearchParams({
-    umbral_humedad: String(config.umbral_humedad),
-    tiempo_riego: String(config.tiempo_riego),
-    umbral_luz: String(config.umbral_luz),
-    temp_alta: String(config.temp_alta),
-    modo_auto: config.modo_automatico ? '1' : '0',
-  })
-  const respuesta = await fetch('/api/config', { method: 'POST', body: cuerpo })
-  return respuesta.ok
+export interface Estado {
+  datos: Datos
+  config: Config
 }
 
-export async function solicitarRiego(): Promise<boolean> {
-  if (modoDemo) return true
-  const respuesta = await fetch('/api/riego', { method: 'POST' })
-  return respuesta.ok
+// GET /api/estado trae lecturas y parámetros en una sola respuesta
+export async function obtenerEstado(): Promise<Estado> {
+  if (modoDemo) return { datos: datosDemo(), config: configDemo() }
+  const api = await pedirJson<EstadoApi>('/api/estado')
+  // Valores por defecto por si el ESP32 tiene un programa anterior sin estos campos
+  return { datos: normalizar(api), config: { ...api.parametros, umbralAhogo: api.parametros.umbralAhogo ?? 85, tempBaja: api.parametros.tempBaja ?? 12 } }
+}
+
+export async function guardarConfig(config: Config): Promise<ResultadoAccion> {
+  if (modoDemo) return { ok: true, mensaje: 'Ajustes guardados (demo)' }
+  const r = await enviarJson('/api/parametros', config)
+  return r.ok ? { ok: true, mensaje: 'Ajustes guardados' } : r
+}
+
+export async function solicitarRiego(): Promise<ResultadoAccion> {
+  if (modoDemo) return { ok: true, mensaje: 'Riego solicitado (demo)' }
+  const r = await enviarJson('/api/regar')
+  return r.ok ? { ok: true, mensaje: 'Riego solicitado' } : r
 }

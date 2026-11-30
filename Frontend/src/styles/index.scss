@@ -4,3 +4,12 @@
 // Con `$sscss-*-as-class: true` este archivo genera las clases utilitarias
 // (u-margin--*, u-padding--*, u-position--*, u-font-size--*).
 @import 'core';
+
+// Diseño de Planti
+// ------------------------------------------
+@import 'planti/variables';
+@import 'planti/mixins';
+@import 'planti/base';
+@import 'planti/heroe';
+@import 'planti/paneles';
+@import 'planti/ajustes';

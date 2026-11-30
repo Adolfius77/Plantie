@@ -1,0 +1,16 @@
+@mixin escritorio {
+  @media (min-width: $ancho-escritorio) { @content; }
+}
+
+@mixin tablet {
+  @media (min-width: $ancho-tablet) { @content; }
+}
+
+@mixin tarjeta {
+  background: var(--tarjeta);
+  border: 1px solid var(--borde-tarjeta);
+  border-radius: 28px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .35) inset, 0 12px 30px -18px rgba(10, 40, 34, .35);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}

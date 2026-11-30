@@ -1,0 +1,110 @@
+.heroe {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-bottom: 8px;
+}
+
+@include escritorio {
+  .heroe { position: sticky; top: 20px; min-height: 620px; justify-content: space-between; }
+}
+
+.heroe-arriba { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.heroe-arriba .nota { margin: 0; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff;
+  background: var(--c-brote);
+}
+
+.chip.a-sedienta { background: var(--c-agua); }
+.chip.a-acalorada { background: var(--c-calor); }
+.chip.a-sueno { background: #6f78d6; }
+.chip.a-alerta { background: var(--c-alerta); }
+.chip.a-regando { background: var(--c-agua); }
+.chip.a-ahogada { background: #2a6fd6; }
+.chip.a-frio { background: var(--c-frio); }
+.chip.a-refrescada { background: #2fb7a3; }
+
+.burbuja {
+  position: relative;
+  margin: 18px 0 4px;
+  padding: 12px 20px;
+  border-radius: 20px;
+  background: var(--tarjeta-solida);
+  color: var(--texto);
+  font-weight: 800;
+  font-size: clamp(17px, 2.2vw, 20px);
+  letter-spacing: -.01em;
+  box-shadow: 0 10px 24px -16px rgba(10, 40, 34, .5);
+}
+
+.burbuja::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 0 0 4px 0;
+}
+
+.maceta { display: block; width: 100%; max-width: 360px; margin: 6px auto 0; color: var(--texto-suave); overflow: visible; }
+
+@include escritorio { .maceta { max-width: 420px; } }
+
+.hoja { transition: transform .9s $curva; }
+
+.follaje { transform-box: view-box; transform-origin: 160px 200px; animation: mecer 5s ease-in-out infinite; }
+.cuerpo { transform-box: view-box; transform-origin: 160px 338px; animation: respirar 4.5s ease-in-out infinite; }
+
+@keyframes mecer { 50% { transform: rotate(2.2deg); } }
+@keyframes respirar { 50% { transform: scale(1.012, .992); } }
+
+.animo-sedienta .follaje { animation: temblar 2.6s ease-in-out infinite; }
+@keyframes temblar { 0%, 70%, 100% { transform: rotate(0); } 74% { transform: rotate(-1.6deg); } 78% { transform: rotate(1.6deg); } 82% { transform: rotate(-1deg); } 86% { transform: rotate(.8deg); } }
+
+.animo-sueno .follaje { animation-duration: 8s; }
+.animo-feliz .cuerpo { animation: rebotar 3.2s ease-in-out infinite; }
+@keyframes rebotar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+
+.zetas text { animation: subir 3s ease-in-out infinite; opacity: 0; }
+.zetas text:nth-child(2) { animation-delay: .7s; }
+.zetas text:nth-child(3) { animation-delay: 1.4s; }
+@keyframes subir { 0% { opacity: 0; transform: translateY(8px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-16px); } }
+
+.sudor { animation: escurrir 2.2s ease-in infinite; }
+@keyframes escurrir { 0% { opacity: 0; transform: translateY(-6px); } 20% { opacity: 1; } 100% { opacity: 0; transform: translateY(26px); } }
+
+.gota { animation: caer 1.1s ease-in infinite; }
+@keyframes caer { from { transform: translateY(0); opacity: 1; } to { transform: translateY(84px); opacity: 0; } }
+
+.desconectada .maceta { filter: grayscale(.8); opacity: .7; }
+
+.burbujas circle { animation: burbujear 2.4s ease-in infinite; transform-box: fill-box; }
+.burbujas circle:nth-child(2) { animation-delay: .8s; }
+.burbujas circle:nth-child(3) { animation-delay: 1.5s; }
+@keyframes burbujear { 0% { opacity: 0; transform: translateY(0); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(-150px); } }
+
+.copos g { animation: nevar 3.2s linear infinite; opacity: 0; }
+@keyframes nevar { 0% { opacity: 0; transform: translateY(-10px); } 15% { opacity: 1; } 100% { opacity: 0; transform: translateY(300px) rotate(90deg); } }
+
+.animo-frio .follaje { animation: tiritar .18s linear infinite; }
+@keyframes tiritar { 0%, 100% { transform: rotate(-.8deg); } 50% { transform: rotate(.8deg); } }
+
+.destellos path { animation: destellar 1.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.destellos path:nth-child(2) { animation-delay: .4s; }
+.destellos path:nth-child(3) { animation-delay: .8s; }
+@keyframes destellar { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(1); } }
+
+.animo-refrescada .cuerpo { animation: rebotar 1.2s ease-in-out infinite; }

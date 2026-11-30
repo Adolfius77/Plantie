@@ -1,6 +1,11 @@
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
+import { viteSingleFile } from 'vite-plugin-singlefile'
+
+// IP del ESP32 para probar con `npm run dev`.
+// En PowerShell  $env:ESP32="192.168.1.50"; npm run dev
+const esp32 = process.env.ESP32 ?? '192.168.1.50'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -20,5 +25,9 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react()],
+  // Un solo index.html con todo adentro, listo para LittleFS (data_dir = Frontend/dist)
+  plugins: [react(), viteSingleFile()],
+  server: {
+    proxy: { '/api': { target: `http://${esp32}`, changeOrigin: true } },
+  },
 })
