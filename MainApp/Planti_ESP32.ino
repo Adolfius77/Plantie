@@ -1,5 +1,6 @@
 /*
  * Planti - Firmware ESP32 DevKit V1
+ * Buzzer pasivo en GPIO25 con sonido de agua mientras riega
  *
  * Bibliotecas Arduino requeridas:
  *   - ESPAsyncWebServer y AsyncTCP
@@ -26,9 +27,9 @@
 #include <math.h>
 
 // ---------- Configuración de red ----------
-static const char *WIFI_SSID = "";
-static const char *WIFI_PASSWORD = "";
-static const IPAddress PC_IP(0, 0, 0, 0);  // IP del equipo con Recolector_de_datos.py
+static const char *WIFI_SSID = "tu red";
+static const char *WIFI_PASSWORD = "tu contrasena";  // pon aqui la contrasena del WiFi
+static const IPAddress PC_IP(192, 168, 1, 82);  // IP del equipo con Recolector_de_datos.py
 static constexpr uint16_t PC_TCP_PORT = 5000;
 
 // ---------- Pines ESP32 DevKit V1 ----------
@@ -36,6 +37,7 @@ static constexpr uint8_t PIN_HUMEDAD_SUELO = 34;
 static constexpr uint8_t PIN_DHT = 4;
 static constexpr uint8_t PIN_LDR = 35;
 static constexpr uint8_t PIN_RELE_BOMBA = 26;
+static constexpr uint8_t PIN_BUZZER = 25;       // buzzer pasivo con resistencia de 100 ohms
 static constexpr uint8_t DHT_TIPO = DHT11;
 static constexpr uint8_t OLED_DIRECCION = 0x3C;
 static constexpr bool RELE_ACTIVO_EN_LOW = true;
@@ -54,6 +56,9 @@ static constexpr uint32_t INTERVALO_TCP_MS = 5000;
 static constexpr uint32_t INTERVALO_OLED_MS = 80;   // unos 12 cuadros por segundo para las animaciones
 static constexpr uint32_t TIMEOUT_TCP_MS = 3000;
 static constexpr size_t MAX_CUERPO_HTTP = 1024;
+static constexpr uint32_t PAUSA_ENTRE_RIEGOS_MS = 60000;  // espera 1 min antes de volver a regar solo
+static constexpr uint32_t MAX_RIEGO_SERIAL_MS = 60000;    // con "on" la bomba se apaga sola a los 60 s
+static constexpr uint32_t DURACION_SONIDO_PRUEBA_MS = 3000;  // con "sound" suena 3 s
 
 // ---------- Estados explícitos del sistema ----------
 enum EstadoSistema : uint8_t {
@@ -74,10 +79,10 @@ enum EstadoMascota : uint8_t {
 
 struct Parametros {
   int umbralHumedad = 30;
-  int tiempoRiego = 5;
+  int tiempoRiego = 30;    // segundos que dura cada riego
   int umbralLuz = 20;
   float tempAlta = 35.0f;
-  bool modoAuto = true;
+  bool modoAuto = false;   // PRUEBAS. Arranca sin riego automatico, se prende con "auto on"
 };
 
 struct Instantanea {
@@ -121,6 +126,9 @@ bool bombaActiva = false;
 bool sensorAireValido = false;
 EstadoMascota mascota = MASCOTA_ALERTA;
 bool solicitudRiegoManual = false;
+uint32_t finUltimoRiego = 0;
+bool yaRego = false;
+uint8_t lecturasDhtFallidas = 0;   // lecturas seguidas sin respuesta del DHT11
 
 EstadoSistema estadoSistema = ESTADO_INIT;
 String tramaTcpPendiente;
@@ -201,9 +209,25 @@ void leerSensores() {
   const int suelo = convertirPorcentaje(sueloRaw, ADC_SECO, ADC_HUMEDO);
   const int luz = convertirPorcentaje(luzRaw, ADC_LUZ_OSCURO, ADC_LUZ_CLARO);
 
+  // El DHT11 se lee con las interrupciones apagadas. Si el arranque o el paro
+  // de la bomba mete ruido en ese momento, la lectura se alarga y el ESP32 se
+  // reinicia (Interrupt wdt timeout). Por eso no se lee mientras la bomba esta
+  // prendida ni 3 s despues de apagarla, y se conservan los ultimos valores.
+  const bool bombaPrendida = obtenerInstantanea().bombaActiva;
+  const bool recienApagada = yaRego && (millis() - finUltimoRiego < 3000);
+  if (bombaPrendida || recienApagada) {
+    portENTER_CRITICAL(&muxDatos);
+    humedadSuelo = suelo;
+    nivelLuz = luz;
+    portEXIT_CRITICAL(&muxDatos);
+    return;
+  }
+
   const float nuevaHumedadAire = sensorDht.readHumidity();
   const float nuevaTemperatura = sensorDht.readTemperature();
   const bool dhtValido = isfinite(nuevaHumedadAire) && isfinite(nuevaTemperatura);
+  if (dhtValido) lecturasDhtFallidas = 0;
+  else if (lecturasDhtFallidas < 255) lecturasDhtFallidas++;
 
   portENTER_CRITICAL(&muxDatos);
   humedadSuelo = suelo;
@@ -240,9 +264,8 @@ void iniciarRiego(EstadoSistema tipoRiego) {
   const Instantanea datos = obtenerInstantanea();
   const uint32_t duracionMs =
       static_cast<uint32_t>(constrain(datos.parametros.tiempoRiego, 1, 300)) * 1000UL;
-  // BOMBA PENDIENTE. Descomentar cuando la bomba esté conectada.
-  // const uint8_t nivelEncendido = RELE_ACTIVO_EN_LOW ? LOW : HIGH;
-  // digitalWrite(PIN_RELE_BOMBA, nivelEncendido);
+  const uint8_t nivelEncendido = RELE_ACTIVO_EN_LOW ? LOW : HIGH;
+  digitalWrite(PIN_RELE_BOMBA, nivelEncendido);
 
   portENTER_CRITICAL(&muxDatos);
   bombaActiva = true;
@@ -251,17 +274,20 @@ void iniciarRiego(EstadoSistema tipoRiego) {
   temporizadorBomba.setdelay(duracionMs);
   temporizadorBomba.start();
   estadoSistema = tipoRiego;
+  Serial.println(tipoRiego == ESTADO_RIEGO_MANUAL ? "Riego manual iniciado" : "Riego automatico iniciado");
 }
 
 void detenerRiego() {
-  // BOMBA PENDIENTE. Descomentar cuando la bomba esté conectada.
-  // const uint8_t nivelApagado = RELE_ACTIVO_EN_LOW ? HIGH : LOW;
-  // digitalWrite(PIN_RELE_BOMBA, nivelApagado);
+  const uint8_t nivelApagado = RELE_ACTIVO_EN_LOW ? HIGH : LOW;
+  digitalWrite(PIN_RELE_BOMBA, nivelApagado);
   temporizadorBomba.stop();
   portENTER_CRITICAL(&muxDatos);
   bombaActiva = false;
   portEXIT_CRITICAL(&muxDatos);
+  finUltimoRiego = millis();
+  yaRego = true;
   estadoSistema = ESTADO_MONITOREO;
+  Serial.println("Riego terminado");
 }
 
 void procesarMaquinaEstados() {
@@ -277,30 +303,30 @@ void procesarMaquinaEstados() {
         break;
       }
 
-      // BOMBA PENDIENTE. Mientras la bomba no esté conectada el sistema
-      // solo monitorea y nunca entra a los estados de riego.
-      // Descomentar este bloque cuando la bomba esté conectada.
-      // bool riegoManual = false;
-      // portENTER_CRITICAL(&muxDatos);
-      // riegoManual = solicitudRiegoManual;
-      // solicitudRiegoManual = false;
-      // portEXIT_CRITICAL(&muxDatos);
-      //
-      // if (riegoManual) {
-      //   iniciarRiego(ESTADO_RIEGO_MANUAL);
-      // } else if (datos.parametros.modoAuto &&
-      //            datos.humedadSuelo < datos.parametros.umbralHumedad) {
-      //   iniciarRiego(ESTADO_RIEGO_AUTO);
-      // }
+      bool riegoManual = false;
+      portENTER_CRITICAL(&muxDatos);
+      riegoManual = solicitudRiegoManual;
+      solicitudRiegoManual = false;
+      portEXIT_CRITICAL(&muxDatos);
+
+      const bool pausaCumplida = !yaRego || (millis() - finUltimoRiego >= PAUSA_ENTRE_RIEGOS_MS);
+
+      if (riegoManual) {
+        iniciarRiego(ESTADO_RIEGO_MANUAL);
+      } else if (datos.parametros.modoAuto && pausaCumplida &&
+                 datos.humedadSuelo < datos.parametros.umbralHumedad) {
+        iniciarRiego(ESTADO_RIEGO_AUTO);
+      }
       break;
     }
 
     case ESTADO_RIEGO_AUTO:
     case ESTADO_RIEGO_MANUAL: {
-      const Instantanea datos = obtenerInstantanea();
-      if (!datos.sensorAireValido) {
+      // Solo se corta si el DHT11 falla 3 lecturas seguidas (unos 6 s), no por una sola
+      if (lecturasDhtFallidas >= 3) {
         detenerRiego();
         estadoSistema = ESTADO_ALERTA;
+        Serial.println("Riego detenido porque el DHT11 dejo de responder");
       } else if (temporizadorBomba.update()) {
         detenerRiego();
       }
@@ -502,8 +528,7 @@ void configurarServidorWeb() {
   servidor.on("/api/regar", HTTP_OPTIONS, [](AsyncWebServerRequest *request) {
     request->send(204);
   });
-  // BOMBA PENDIENTE. Descomentar cuando la bomba esté conectada.
-  // servidor.on("/api/regar", HTTP_POST, solicitarRiegoManual);
+  servidor.on("/api/regar", HTTP_POST, solicitarRiegoManual);
   servidor.on("/api/estado", HTTP_OPTIONS, [](AsyncWebServerRequest *request) {
     request->send(204);
   });
@@ -620,74 +645,6 @@ void gota(int x, int y) {
   pantalla.fillCircle(x, y + 1, 4, SSD1306_WHITE);
 }
 
-// Cara feliz de Planti, dibujo a mano convertido a 128x64 de 1 bit
-static const unsigned char CARA_FELIZ[] PROGMEM = {
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
-  0x00, 0x00, 0x03, 0xFF, 0xFE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3F, 0xFF, 0xF3, 0xE0, 0x00,
-  0x00, 0x01, 0x1F, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x1F, 0xFF, 0xFF, 0xFF, 0xF8, 0x00,
-  0x00, 0x0F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE, 0x00,
-  0x00, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC0, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xEF, 0x00,
-  0x00, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xC0, 0x00, 0x7F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0x00,
-  0x00, 0xFF, 0xFE, 0x00, 0x01, 0xFF, 0xFF, 0x80, 0x00, 0x3F, 0xFF, 0xFC, 0x00, 0x03, 0xFC, 0x00,
-  0x00, 0xDF, 0xC0, 0x00, 0x00, 0x01, 0xFF, 0x00, 0x00, 0x0F, 0xF8, 0x00, 0x00, 0x00, 0xFE, 0x00,
-  0x00, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x00,
-  0x00, 0x7C, 0x00, 0x0F, 0xFF, 0xFF, 0xC0, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFE, 0x00, 0x07, 0x00,
-  0x00, 0x30, 0x00, 0x1F, 0xFF, 0xFF, 0xE0, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFE, 0x00, 0x01, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x7F, 0xFF, 0x80, 0x1E, 0x00, 0x00, 0x1E, 0x07, 0xFF, 0xFF, 0xC0, 0x00, 0x00,
-  0x00, 0x00, 0x01, 0xFF, 0xFF, 0xFF, 0x8F, 0x00, 0x00, 0x3C, 0x7F, 0xFF, 0xFF, 0xF0, 0x00, 0x00,
-  0x00, 0x00, 0x07, 0xFF, 0xFF, 0xFF, 0xCF, 0x00, 0x00, 0x38, 0x7F, 0xFF, 0xFE, 0xFC, 0x00, 0x00,
-  0x00, 0x00, 0x0F, 0x0F, 0xFF, 0xDE, 0x07, 0x00, 0x00, 0x38, 0x1E, 0x7F, 0xFE, 0x1E, 0x00, 0x00,
-  0x00, 0x00, 0x3C, 0x0F, 0xFF, 0xCF, 0x07, 0x00, 0x00, 0x18, 0x1E, 0x7F, 0xFE, 0x07, 0x80, 0x00,
-  0x00, 0x00, 0x78, 0x0F, 0xFF, 0xC7, 0x06, 0x00, 0x00, 0x1C, 0x3C, 0x7F, 0xFE, 0x07, 0xC0, 0x00,
-  0x00, 0x00, 0xFF, 0x8F, 0xFF, 0x83, 0x86, 0x00, 0x00, 0x0C, 0x38, 0x7F, 0xFF, 0xFE, 0xC0, 0x00,
-  0x00, 0x00, 0x0F, 0xFF, 0xFF, 0xFF, 0x80, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xFC, 0x00, 0x00,
-  0x00, 0x00, 0x03, 0xFF, 0xFF, 0xFF, 0xC0, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xF0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x18, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x30, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x70, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xC0, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x80, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x80, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0E, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x60, 0x0E, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xE0, 0x1C, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xC0, 0x1C, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x80, 0x38, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F, 0x00, 0x38, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFE, 0x00, 0x70, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0xF8, 0x00, 0x70, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xFF, 0xE0, 0x00, 0x60, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x38, 0x00, 0x00, 0x00, 0x01, 0xFF, 0xFF, 0x00, 0x00, 0xE0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xF0, 0x00, 0x00, 0xE0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x3F, 0xFF, 0xFF, 0xFF, 0xFF, 0xFC, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x3F, 0xFF, 0xFF, 0xFF, 0xFC, 0x00, 0x00, 0x00, 0x00, 0xC0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xC0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xC0, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x80, 0x00, 0x00,
-  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00
-};
-
 // Gatito triste que maulla, dibujado con primitivas (no usa bitmap).
 // Ciclo de 1.8 s, la boca se abre durante 1 s y luego descansa.
 void dibujarGatito(uint32_t t, int dy, bool parpadea) {
@@ -759,13 +716,13 @@ void dibujarCara(EstadoMascota estado) {
 
   switch (estado) {
     case MASCOTA_FELIZ: {
-      // Dibujo a mano, respira con dy y parpadea tapando los ojos un instante
-      pantalla.drawBitmap(0, dy, CARA_FELIZ, 128, 64, SSD1306_WHITE);
-      if (parpadea) {
-        pantalla.fillRect(8, 12 + dy, 112, 11, SSD1306_BLACK);
-        pantalla.drawFastHLine(24, 19 + dy, 30, SSD1306_WHITE);
-        pantalla.drawFastHLine(76, 19 + dy, 30, SSD1306_WHITE);
-      }
+      // Cada 7 segundos pone ojos contentos por un momento
+      const bool contenta = (t % 7000) < 1200;
+      if (parpadea) ojosCerrados(dx, dy);
+      else if (contenta) ojosContentos(dx, dy);
+      else ojosAbiertos(dx, dy, 0);
+      const int r = contenta ? 19 : 16;
+      for (int i = 0; i < 3; i++) pantalla.drawCircleHelper(64 + dx, 34 + dy, r + i, 0x0C, SSD1306_WHITE);
       break;
     }
 
@@ -844,13 +801,118 @@ void alDesconectarWifi(WiFiEvent_t evento, WiFiEventInfo_t info) {
   Serial.println(info.wifi_sta_disconnected.reason);
 }
 
+// ---------- Buzzer, sonido de agua mientras riega ----------
+// El sonido se genera en una tarea aparte en el nucleo 0, prendiendo y
+// apagando el pin a mano. No usa el PWM (ledc), porque cambiar su frecuencia
+// muchas veces seguidas trababa al ESP32 (Interrupt wdt timeout).
+// Cada gota es un barrido rapido de tono hacia arriba, como un "blup".
+// Al terminar el riego toca dos notitas que suben.
+volatile uint32_t finSonidoPrueba = 0;
+
+// Toca un tono de cierta frecuencia durante cierto tiempo
+void tocarTono(uint32_t frecuencia, uint32_t duracionMs) {
+  const uint32_t medioPeriodo = 500000UL / frecuencia;   // microsegundos
+  const uint32_t ciclos = frecuencia * duracionMs / 1000UL;
+  for (uint32_t c = 0; c < ciclos; c++) {
+    digitalWrite(PIN_BUZZER, HIGH);
+    delayMicroseconds(medioPeriodo);
+    digitalWrite(PIN_BUZZER, LOW);
+    delayMicroseconds(medioPeriodo);
+  }
+}
+
+bool debeSonar() {
+  return obtenerInstantanea().bombaActiva || (int32_t)(finSonidoPrueba - millis()) > 0;
+}
+
+void tareaSonido(void *parametro) {
+  bool estabaSonando = false;
+  for (;;) {
+    const bool sonando = debeSonar();
+    if (sonando) {
+      // Una gota con tono al azar que sube en 9 pasitos de 5 ms
+      const uint32_t base = 500 + (esp_random() % 500);
+      for (int k = 0; k < 9; k++) tocarTono(base + k * 150, 5);
+      digitalWrite(PIN_BUZZER, LOW);
+      vTaskDelay(pdMS_TO_TICKS(60 + (esp_random() % 220)));   // pausa entre gotas
+    } else {
+      if (estabaSonando) {
+        vTaskDelay(pdMS_TO_TICKS(80));
+        tocarTono(1046, 120);   // Do
+        vTaskDelay(pdMS_TO_TICKS(40));
+        tocarTono(1568, 160);   // Sol
+        digitalWrite(PIN_BUZZER, LOW);
+      }
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    estabaSonando = sonando;
+  }
+}
+
+void iniciarBuzzer() {
+  pinMode(PIN_BUZZER, OUTPUT);
+  digitalWrite(PIN_BUZZER, LOW);
+  xTaskCreatePinnedToCore(tareaSonido, "sonido", 2048, nullptr, 1, nullptr, 0);
+}
+
+// ---------- Comandos por Monitor Serie (pruebas) ----------
+// on        prende la bomba (se apaga sola a los 60 s)
+// off       apaga la bomba
+// auto on   activa el riego automatico
+// auto off  desactiva el riego automatico
+// estado    muestra humedad, modo y bomba
+// sound     prueba el sonido de agua 3 s sin prender la bomba
+void atenderSerial() {
+  if (!Serial.available()) return;
+  String cmd = Serial.readStringUntil('\n');
+  cmd.trim();
+  cmd.toLowerCase();
+  if (cmd.isEmpty()) return;
+  const Instantanea datos = obtenerInstantanea();
+
+  if (cmd == "on") {
+    if (datos.bombaActiva) {
+      Serial.println("La bomba ya esta prendida");
+    } else if (!datos.sensorAireValido) {
+      Serial.println("No riega porque el DHT11 esta en alerta");
+    } else {
+      iniciarRiego(ESTADO_RIEGO_MANUAL);
+      temporizadorBomba.setdelay(MAX_RIEGO_SERIAL_MS);
+      temporizadorBomba.start();
+      Serial.println("Bomba ENCENDIDA, escribe off para apagarla");
+    }
+  } else if (cmd == "off") {
+    if (datos.bombaActiva) detenerRiego();
+    else Serial.println("La bomba ya estaba apagada");
+  } else if (cmd == "auto on" || cmd == "auto off") {
+    portENTER_CRITICAL(&muxDatos);
+    parametros.modoAuto = (cmd == "auto on");
+    portEXIT_CRITICAL(&muxDatos);
+    Serial.println(cmd == "auto on" ? "Riego automatico ACTIVADO" : "Riego automatico DESACTIVADO");
+  } else if (cmd == "sound") {
+    finSonidoPrueba = millis() + DURACION_SONIDO_PRUEBA_MS;
+    Serial.println("Probando el sonido de agua");
+  } else if (cmd == "estado") {
+    Serial.printf("Humedad suelo %d %% (umbral %d %%), modo auto %s, bomba %s, DHT %s\n",
+                  datos.humedadSuelo, datos.parametros.umbralHumedad,
+                  datos.parametros.modoAuto ? "si" : "no",
+                  datos.bombaActiva ? "prendida" : "apagada",
+                  datos.sensorAireValido ? "bien" : "en alerta");
+  } else {
+    Serial.println("Comandos on, off, auto on, auto off, estado, sound");
+  }
+}
+
 // ---------- Arduino ----------
 void setup() {
   Serial.begin(115200);
-  // El pin del relevador se deja configurado y apagado aunque la bomba
-  // todavía no esté conectada, para que el relevador no se active solo.
-  pinMode(PIN_RELE_BOMBA, OUTPUT);
+  Serial.println();
+  Serial.println("Planti version 2.2, sin leer el DHT11 mientras riega");
+  iniciarBuzzer();
+  // El relevador arranca apagado. Primero se fija el nivel y luego se hace salida
+  // para que no de un clic al encender.
   digitalWrite(PIN_RELE_BOMBA, RELE_ACTIVO_EN_LOW ? HIGH : LOW);
+  pinMode(PIN_RELE_BOMBA, OUTPUT);
   analogReadResolution(12);
   sensorDht.begin();
   Wire.begin();
@@ -878,6 +940,7 @@ void setup() {
   WiFi.setAutoReconnect(true);
   WiFi.onEvent(alConectarWifi, ARDUINO_EVENT_WIFI_STA_GOT_IP);
   WiFi.onEvent(alDesconectarWifi, ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  Serial.println("Comandos de prueba por Monitor Serie on, off, auto on, auto off, estado, sound");
   Serial.println("Conectando al WiFi...");
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   temporizadorIp.start();
@@ -886,6 +949,7 @@ void setup() {
 }
 
 void loop() {
+  atenderSerial();
   if (temporizadorSensores.update()) leerSensores();
   actualizarEstadoMascota();
   procesarMaquinaEstados();

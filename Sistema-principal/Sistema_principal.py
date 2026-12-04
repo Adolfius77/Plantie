@@ -25,7 +25,7 @@ DB_CONFIG: dict[str, Any] = {
     "host": os.getenv("PLANTI_DB_HOST", "127.0.0.1"),
     "port": int(os.getenv("PLANTI_DB_PORT", "3306")),
     "user": os.getenv("PLANTI_DB_USER", "root"),
-    "password": os.getenv("PLANTI_DB_PASSWORD", ""),
+    "password": os.getenv("PLANTI_DB_PASSWORD", "1234"),
     "database": os.getenv("PLANTI_DB_NAME", "planti_db"),
     "connection_timeout": 5,
 }

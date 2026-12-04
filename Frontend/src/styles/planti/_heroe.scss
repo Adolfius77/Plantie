@@ -108,3 +108,28 @@
 @keyframes destellar { 0%, 100% { opacity: 0; transform: scale(.4); } 50% { opacity: 1; transform: scale(1); } }
 
 .animo-refrescada .cuerpo { animation: rebotar 1.2s ease-in-out infinite; }
+
+// Lluvia mientras riega
+.lluvia .nube { animation: nube-entra .6s ease-out both, nube-flota 3.2s ease-in-out .6s infinite; }
+@keyframes nube-entra { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes nube-flota { 0%, 100% { transform: translateX(-4px); } 50% { transform: translateX(4px); } }
+
+.gota-lluvia { animation-name: llover; animation-timing-function: cubic-bezier(.5, 0, 1, 1); animation-iteration-count: infinite; }
+@keyframes llover {
+  0% { transform: translateY(0) scaleY(.8); opacity: 0; }
+  12% { opacity: .95; }
+  88% { opacity: .95; }
+  100% { transform: translateY(var(--d)) scaleY(1.25); opacity: 0; }
+}
+
+.salpica { transform-box: fill-box; transform-origin: center; animation-name: salpicar; animation-timing-function: ease-out; animation-iteration-count: infinite; opacity: 0; }
+@keyframes salpicar {
+  0%, 86% { transform: scale(.2); opacity: 0; }
+  90% { opacity: .9; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lluvia .nube, .gota-lluvia, .salpica { animation: none; }
+  .gota-lluvia { opacity: .8; }
+}

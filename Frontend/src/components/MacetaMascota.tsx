@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import CaraPixel from './CaraPixel.tsx'
 import type { AnimoMascota } from '../types/planta.ts'
 import { colorTierra } from '../utils/tema.ts'
@@ -48,6 +48,16 @@ function useParpadeo(activo: boolean) {
   }, [activo])
   return cerrado
 }
+
+// Gotas de lluvia de la nube. Cada una cae hasta la superficie de la tierra
+// (elipse de radio 92 x 11 centrada en 160, 200) y ahi salpica.
+const GOTAS_LLUVIA = Array.from({ length: 20 }, (_, i) => {
+  const x = 96 + i * 6.9 + ((i * 37) % 7) - 3
+  const dx = (x - 160) / 92
+  const suelo = 200 - 9 * Math.sqrt(Math.max(0, 1 - dx * dx))
+  const t = 0.72 + ((i * 53) % 25) / 100
+  return { x: Math.round(x), suelo: Math.round(suelo), caida: Math.round(suelo - 70), t, retraso: -(((i * 0.37) % 1) * t) }
+})
 
 export default function MacetaMascota({ animo, regando, humedadSuelo }: Props) {
   const doblez = regando ? -46 : DOBLEZ[animo]
@@ -144,10 +154,38 @@ export default function MacetaMascota({ animo, regando, humedadSuelo }: Props) {
       )}
 
       {regando && (
-        <g>
-          <path d="M262 306 V122 Q262 100 236 100 H212" stroke="#3aa0e6" strokeWidth="6" fill="none" strokeLinecap="round" />
-          {[0, 1, 2, 3].map((i) => (
-            <circle key={i} className="gota" cx={204 + i * 4} cy="106" r="3.4" fill="#3aa0e6" style={{ animationDelay: `${i * 0.28}s` }} />
+        <g className="lluvia" aria-hidden="true">
+          <g className="nube">
+            <ellipse cx="160" cy="50" rx="80" ry="19" fill="#c3d9ea" />
+            <circle cx="116" cy="42" r="24" fill="#dbe9f5" />
+            <circle cx="150" cy="30" r="31" fill="#f6fbff" />
+            <circle cx="192" cy="36" r="26" fill="#e2eef8" />
+            <circle cx="218" cy="48" r="16" fill="#d2e4f2" />
+            <ellipse cx="160" cy="60" rx="74" ry="9" fill="#a9c6de" />
+            <ellipse cx="142" cy="20" rx="14" ry="6" fill="#ffffff" opacity="0.8" />
+          </g>
+          {GOTAS_LLUVIA.map((g, i) => (
+            <path
+              key={`g${i}`}
+              className="gota-lluvia"
+              d={`M${g.x} 62 q-3 8 0 10.5 q3 -2.5 0 -10.5z`}
+              fill="#4aa8ea"
+              style={{ '--d': `${g.caida}px`, animationDuration: `${g.t}s`, animationDelay: `${g.retraso}s` } as CSSProperties}
+            />
+          ))}
+          {GOTAS_LLUVIA.map((g, i) => (
+            <ellipse
+              key={`s${i}`}
+              className="salpica"
+              cx={g.x}
+              cy={g.suelo}
+              rx="7"
+              ry="2.4"
+              fill="none"
+              stroke="#8fd0ff"
+              strokeWidth="1.6"
+              style={{ animationDuration: `${g.t}s`, animationDelay: `${g.retraso}s` }}
+            />
           ))}
         </g>
       )}
