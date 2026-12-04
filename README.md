@@ -6,18 +6,6 @@ Maceta inteligente con ESP32: mide la humedad del suelo, la temperatura, la hume
 
 <img width="1608" height="1033" alt="Arquitectura de Planti" src="https://github.com/user-attachments/assets/83ed7b99-1254-447e-974b-5d19a1bb565c" />
 
-```
- ┌───────────── ESP32 (MainApp) ─────────────┐
- │ Sensores ─► lógica de riego ─► bomba/OLED │
- │ Servidor web (LittleFS) + API /api/*      │──► Navegador (Frontend React)
- └──────────────┬────────────────────────────┘
-                │ JSON por TCP (puerto 5000)
-                ▼
-     Recolector-datos (Python) ──► MySQL (planti_db)
-                                        ▲
-     Sistema-principal (FastAPI + pywebview) ── historial en ventana de escritorio
-```
-
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
